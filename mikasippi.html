@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LevelUp - Squad Tracker Pro</title>
+    <style>
+        :root { --primary: #6c5ce7; --secondary: #00b894; --bg: #dfe6e9; --dark: #2d3436; --danger: #ff7675; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--dark); padding: 20px; display: flex; justify-content: center; }
+        .container { width: 100%; max-width: 950px; display: grid; grid-template-columns: 1fr 320px; gap: 20px; }
+        
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); margin-bottom: 20px; position: relative; }
+        h1, h2, h3 { margin-top: 0; color: var(--primary); }
+
+        /* Profil-Header & Name editieren */
+        .profile-header { text-align: center; border-bottom: 2px solid #eee; padding-bottom: 15px; }
+        .name-container { display: flex; align-items: center; justify-content: center; gap: 10px; }
+        .edit-btn { background: none; border: none; color: #999; cursor: pointer; font-size: 1.2rem; padding: 0; }
+        .edit-btn:hover { color: var(--primary); }
+        
+        .lvl-circle { font-size: 3rem; font-weight: 900; color: var(--primary); margin: 10px 0; }
+        .progress-bg { background: #eee; height: 12px; border-radius: 6px; margin: 10px 0; overflow: hidden; }
+        .progress-fill { background: var(--primary); height: 100%; width: 0%; border-radius: 6px; transition: 0.5s; }
+
+        /* Listen & Items */
+        .list-item { display: flex; justify-content: space-between; align-items: center; padding: 12px; border-bottom: 1px solid #eee; }
+        .exp-badge { background: var(--secondary); color: white; padding: 4px 10px; border-radius: 20px; font-size: 0.8rem; margin-left: 10px; }
+        .actions { display: flex; gap: 8px; }
+        
+        /* Leaderboard */
+        .leaderboard { background: #2d3436; color: white; padding: 15px; border-radius: 12px; }
+        .leaderboard-entry { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #444; }
+        .active-user { color: #55efc4; font-weight: bold; }
+
+        input, button { padding: 10px; margin: 5px 0; border-radius: 6px; border: 1px solid #ddd; }
+        button { background: var(--primary); color: white; border: none; cursor: pointer; transition: 0.2s; font-weight: bold; }
+        button:hover { opacity: 0.9; }
+        .btn-done { background: var(--secondary); }
+        .btn-delete { background: var(--danger); font-size: 0.8rem; }
+
+        @media (max-width: 700px) { .container { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="main-content">
+        <div class="card profile-header">
+            <div class="name-container">
+                <h2 id="currentUserName">Lädt...</h2>
+                <button class="edit-btn" onclick="renameUser()" title="Namen ändern">✏️</button>
+            </div>
+            <div class="lvl-circle">Lvl <span id="lvlDisplay">1</span></div>
+            <div class="progress-bg"><div class="progress-fill" id="progBar"></div></div>
+            <p><span id="expDisplay">0</span> / 10.000 EXP</p>
+        </div>
+
+        <div class="card">
+            <h3>Herausforderung erstellen</h3>
+            <div style="display: flex; gap: 10px;">
+                <input type="text" id="cTitle" placeholder="z.B. 2 Liter Wasser getrunken" style="flex: 2;">
+                <input type="number" id="cExp" placeholder="EXP" style="flex: 1;">
+                <button onclick="addNewChallenge()">Erstellen</button>
+            </div>
+            <hr>
+            <h3>Aktive Herausforderungen</h3>
+            <div id="challengeBox"></div>
+        </div>
+    </div>
+
+    <div class="sidebar">
+        <div class="card leaderboard">
+            <h3>Leaderboard (Squad)</h3>
+            <div id="leaderboardBox"></div>
+            <hr>
+            <input type="text" id="newFriendName" placeholder="Neuer Freund..." style="width: calc(100% - 22px);">
+            <button onclick="addFriend()" style="width: 100%;">Freund hinzufügen</button>
+        </div>
+        
+        <div class="card">
+            <button onclick="resetData()" style="background: none; color: #999; width: 100%; border: 1px solid #eee;">Alle Daten zurücksetzen</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const EXP_GOAL = 10000;
+
+    // Initialisierung der Daten
+    let users = JSON.parse(localStorage.getItem('levelup_users')) || [
+        { id: 1, name: "Spieler 1", totalExp: 0 }
+    ];
+    let activeUserId = parseInt(localStorage.getItem('levelup_active_id')) || users[0].id;
+
+    let challenges = JSON.parse(localStorage.getItem('levelup_challenges')) || [
+        { title: "Zimmer gesaugt", exp: 400 },
+        { title: "Workout absolviert", exp: 1000 }
+    ];
+
+    function updateApp() {
+        const currentUser = users.find(u => u.id === activeUserId) || users[0];
+        activeUserId = currentUser.id; // Falls User gelöscht wurde
+        
+        // Level Berechnung
+        const level = Math.floor(currentUser.totalExp / EXP_GOAL) + 1;
+        const currentExp = currentUser.totalExp % EXP_GOAL;
+        const percent = (currentExp / EXP_GOAL) * 100;
+
+        document.getElementById('currentUserName').innerText = currentUser.name;
+        document.getElementById('lvlDisplay').innerText = level;
+        document.getElementById('expDisplay').innerText = currentExp.toLocaleString();
+        document.getElementById('progBar').style.width = percent + "%";
+
+        // Challenges Rendern
+        const cBox = document.getElementById('challengeBox');
+        cBox.innerHTML = "";
+        challenges.forEach((c, index) => {
+            cBox.innerHTML += `
+                <div class="list-item">
+                    <span>${c.title} <span class="exp-badge">+${c.exp}</span></span>
+                    <div class="actions">
+                        <button class="btn-done" onclick="completeChallenge(${index})">Done</button>
+                        <button class="btn-delete" onclick="deleteChallenge(${index})" title="Löschen">🗑️</button>
+                    </div>
+                </div>
+            `;
+        });
+
+        // Leaderboard Rendern
+        const lBox = document.getElementById('leaderboardBox');
+        lBox.innerHTML = "";
+        const sortedUsers = [...users].sort((a, b) => b.totalExp - a.totalExp);
+        
+        sortedUsers.forEach(u => {
+            const uLvl = Math.floor(u.totalExp / EXP_GOAL) + 1;
+            const isMe = u.id === activeUserId ? 'active-user' : '';
+            lBox.innerHTML += `
+                <div class="leaderboard-entry ${isMe}" onclick="switchUser(${u.id})" style="cursor:pointer">
+                    <span>${u.name} (Lvl ${uLvl})</span>
+                    <span>${u.totalExp.toLocaleString()}</span>
+                </div>
+            `;
+        });
+
+        // Speichern
+        localStorage.setItem('levelup_users', JSON.stringify(users));
+        localStorage.setItem('levelup_challenges', JSON.stringify(challenges));
+        localStorage.setItem('levelup_active_id', activeUserId);
+    }
+
+    // --- NEUE FUNKTIONEN ---
+
+    function renameUser() {
+        const userIndex = users.findIndex(u => u.id === activeUserId);
+        const newName = prompt("Gib deinen neuen Namen ein:", users[userIndex].name);
+        if(newName && newName.trim() !== "") {
+            users[userIndex].name = newName.trim();
+            updateApp();
+        }
+    }
+
+    function deleteChallenge(index) {
+        if(confirm("Herausforderung wirklich löschen?")) {
+            challenges.splice(index, 1);
+            updateApp();
+        }
+    }
+
+    // --- BESTEHENDE FUNKTIONEN ---
+
+    function addNewChallenge() {
+        const t = document.getElementById('cTitle').value;
+        const e = parseInt(document.getElementById('cExp').value);
+        if(t && e) {
+            challenges.push({ title: t, exp: e });
+            document.getElementById('cTitle').value = "";
+            document.getElementById('cExp').value = "";
+            updateApp();
+        }
+    }
+
+    function completeChallenge(index) {
+        const userIndex = users.findIndex(u => u.id === activeUserId);
+        users[userIndex].totalExp += challenges[index].exp;
+        updateApp();
+    }
+
+    function addFriend() {
+        const name = document.getElementById('newFriendName').value;
+        if(name) {
+            const newId = Date.now();
+            users.push({ id: newId, name: name, totalExp: 0 });
+            document.getElementById('newFriendName').value = "";
+            updateApp();
+        }
+    }
+
+    function switchUser(id) {
+        activeUserId = id;
+        updateApp();
+    }
+
+    function resetData() {
+        if(confirm("ACHTUNG: Alle Spieler, EXP und Challenges werden gelöscht! Fortfahren?")) {
+            localStorage.clear();
+            location.reload();
+        }
+    }
+
+    updateApp();
+</script>
+</body>
+</html>
